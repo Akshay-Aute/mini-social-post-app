@@ -12,6 +12,43 @@ const getInitials = (name = "") =>
     .map((part) => part[0]?.toUpperCase())
     .join("") || "U";
 
+const compressImage = (file, maxWidth = 1200, quality = 0.8) =>
+  new Promise((resolve, reject) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, maxWidth / img.width);
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      canvas.toBlob(
+        (blob) => {
+          URL.revokeObjectURL(objectUrl);
+          if (!blob) {
+            reject(new Error("Image compression failed."));
+            return;
+          }
+          const newName = file.name.replace(/\.\w+$/, ".jpg");
+          resolve(new File([blob], newName, { type: "image/jpeg" }));
+        },
+        "image/jpeg",
+        quality,
+      );
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Could not load image for compression."));
+    };
+
+    img.src = objectUrl;
+  });
+
 const CreatePost = ({ onPostCreated }) => {
   const { user } = useAuth();
   const [text, setText] = useState("");
@@ -20,7 +57,7 @@ const CreatePost = ({ onPostCreated }) => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
-  const handleImageChange = (e) => {
+  const handleImageChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -29,12 +66,19 @@ const CreatePost = ({ onPostCreated }) => {
       return;
     }
 
-    setError("");
-    setImage(file);
-    setPreview(URL.createObjectURL(file));
+    try {
+      setError("");
+      const compressed = await compressImage(file);
+      if (preview) URL.revokeObjectURL(preview);
+      setImage(compressed);
+      setPreview(URL.createObjectURL(compressed));
+    } catch {
+      setError("Could not process that image. Please try another photo.");
+    }
   };
 
   const handleRemoveImage = () => {
+    if (preview) URL.revokeObjectURL(preview);
     setImage(null);
     setPreview(null);
   };
@@ -60,6 +104,7 @@ const CreatePost = ({ onPostCreated }) => {
         headers: { "Content-Type": "multipart/form-data" },
       });
 
+      if (preview) URL.revokeObjectURL(preview);
       setText("");
       setImage(null);
       setPreview(null);
